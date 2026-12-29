@@ -22,7 +22,7 @@
 
 **Current focus** · Full-stack TypeScript, mobile apps and applied AI.
 
-**Recently updated** · [KiloCarrier](https://github.com/Billy1437/kilo_carrier) · [Joyfeed](https://github.com/Billy1437/Joyfeed) · [Marketify](https://github.com/Billy1437/Marketify)
+**Recently updated** · [Joyfeed](https://github.com/Billy1437/Joyfeed) · [KiloCarrier](https://github.com/Billy1437/kilo_carrier) · [Marketify](https://github.com/Billy1437/Marketify)
 
 <details>
 <summary>Project index and monthly totals</summary>
@@ -43,7 +43,7 @@
 | 2026-01 | 0 | 2026-05 | 15 | 2026-09 | 0 |
 | 2026-02 | 0 | 2026-06 | 44 | 2026-10 | 1 |
 | 2026-03 | 0 | 2026-07 | 4 | 2026-11 | 0 |
-| 2026-04 | 3 | 2026-08 | 0 | 2026-12 | 6 |
+| 2026-04 | 3 | 2026-08 | 0 | 2026-12 | 7 |
 
 </details>
 
