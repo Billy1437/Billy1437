@@ -12,7 +12,7 @@
 
 <a href="https://github.com/Billy1437/Joyfeed"><img src="./project-map/card-3.svg" alt="Joyfeed · Share one photo at a time in a feed where posts expire after 24 hours." width="49%"></a> <a href="https://github.com/Billy1437/Marketify"><img src="./project-map/card-4.svg" alt="Marketify · Publish products and discuss listings with their creators." width="49%"></a>
 
-[Joyfeed · Browser demo ↗](https://stackblitz.com/github/Billy1437/Joyfeed/tree/main/docs/preview?view=preview)　 · 　[Marketify · Live site ↗](https://marketify-vqdb.onrender.com/)
+[Joyfeed · Browser demo ↗](https://rawcdn.githack.com/Billy1437/Joyfeed/a61fdd5efe80406b1a5692e03fcd6447da2d0f61/docs/preview/index.html)　 · 　[Marketify · Live site ↗](https://marketify-vqdb.onrender.com/)
 
 ## Engineering activity
 
