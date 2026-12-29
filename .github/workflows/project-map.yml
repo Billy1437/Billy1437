@@ -1,0 +1,307 @@
+name: Refresh project map
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '27 3 * * 1'
+  push:
+    paths:
+      - '.github/workflows/project-map.yml'
+      - 'covers/**'
+permissions:
+  contents: write
+concurrency:
+  group: profile-map
+  cancel-in-progress: false
+jobs:
+  refresh:
+    if: github.event.repository.name == github.repository_owner && github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build public profile
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: python
+        run: |
+          # Optional overrides. Empty values follow your public GitHub profile.
+          # List exact repo names, e.g. "featured": ["my-app", "my-api"].
+          # For custom covers add covers/REPO-NAME.png under 600 KB (2:1).
+          SETTINGS = {
+              "name": "",
+              "bio": "I build web and mobile apps, from a marketplace for spare luggage space to a feed where posts last 24 hours.",
+              "featured": ["kilo_carrier", "jobtracker", "Joyfeed", "Marketify", "Lil-Gen-Text-To-Image-Generator", "ThinkBoard", "inventory_management_java", "chat-buddy", "stonks", "nextjsDashboard"],
+              "exclude": ["frontend_test_credentials"]
+          }
+
+          """Generate a self-contained GitHub profile from public data. Python 3.9+."""
+          import base64, html, json, math, os, re, sys, textwrap
+          from pathlib import Path
+          from collections import Counter
+          from urllib.request import Request, urlopen
+
+          ROOT = Path.cwd()
+          OUT = ROOT / "project-map"
+          START, END = "<!-- project-map:start -->", "<!-- project-map:end -->"
+          FONT = "Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif"
+          MONO = "SFMono-Regular, Consolas, Liberation Mono, monospace"
+          WHITE, MUTE, GREEN, INK = "#f3f8fc", "#acbfc8", "#71e1ae", "#1a2939"
+          LANG = {
+           "TypeScript":("#428ce4","TS"),"JavaScript":("#f6d956","JS"),"Python":("#519ede","Py"),
+           "Java":("#fb8864","J"),"Vue":("#43c797","V"),"Go":("#31c4da","Go"),
+           "Kotlin":("#b386f2","Kt"),"HTML":("#fa805a","<>"),"CSS":("#b596ff","#"),
+           "C#":("#bd8fea","C#"),"C++":("#649df4","C++"),"C":("#9cacc0","C"),
+           "Rust":("#f39977","Rs"),"Swift":("#ff9677","Sw"),"Dart":("#48bdd6","Da"),
+           "PHP":("#a2a9e6","php"),"Ruby":("#f16c74","Rb"),"Shell":("#9fd787","$_"),
+           "Other":("#94a7bc","…"), "Jupyter Notebook":("#ef9c54","In"), "Svelte":("#ff7657","S"),
+           "Markdown":("#8fa4dc","M↓"), "Clojure":("#a3cc6f","Cl"), "R":("#669cec","R")
+          }
+          def esc(v):
+              return html.escape(str(v), quote=True)
+          def cut(s, n):
+              return s if len(s)<=n else s[:n-1].rstrip()+"…"
+          def label(x,y,v,size=16,color=WHITE,weight=500,align="start",mono=False,space=0,outline=False):
+              stroke=' stroke="#0d171d" stroke-width="6" stroke-linejoin="round" paint-order="stroke"' if outline else ""
+              return f'<text x="{x}" y="{y}" fill="{color}" font-family="{MONO if mono else FONT}" font-size="{size}" font-weight="{weight}" text-anchor="{align}" letter-spacing="{space}"{stroke}>{esc(v)}</text>'
+          def circle(x,y,r,fill,stroke="none",width=1,opacity=1):
+              return f'<circle cx="{x}" cy="{y}" r="{r}" fill="{fill}" stroke="{stroke}" stroke-width="{width}" opacity="{opacity}"/>'
+          def svg(w,h,title,body):
+              return f'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 {w} {h}" width="{w}" height="{h}" role="img"><title>{esc(title)}</title><clipPath id="frame"><rect width="{w}" height="{h}" rx="20"/></clipPath><g clip-path="url(#frame)">{body}</g></svg>\n'
+          def image(data,x,y,w,h):
+              mime = "jpeg" if data.startswith(b"\xff\xd8") else "png" if data.startswith(b"\x89PNG") else "webp" if data[8:12]==b"WEBP" else None
+              if not mime: return ""
+              return f'<image x="{x}" y="{y}" width="{w}" height="{h}" preserveAspectRatio="xMidYMid slice" xlink:href="data:image/{mime};base64,{base64.b64encode(data).decode()}"/>'
+          def portrait(p,x,y,r,accent):
+              photo=image(p.get("photo",b""),x-r,y-r,r*2,r*2)
+              initial="".join(w[0].upper() for w in (p.get("name") or p["login"]).split()[:2])
+              out=circle(x,y,r+5,"#172636",accent,3)
+              if photo:
+                  return out+f'<clipPath id="face">{circle(x,y,r,"white")}</clipPath><g clip-path="url(#face)">{photo}</g>'
+              return out+label(x,y+r*.29,initial,int(r*.81),"#fff4db",800,"middle")
+          def language(name):
+              return LANG.get(name,("#7fcec8",name[:2]))
+          def badge(x,y,r,lang):
+              col,s=language(lang)
+              pale=lang in ("JavaScript","Python","Shell","Vue","Java","HTML","Go","Rust","Kotlin","CSS","Jupyter Notebook")
+              fg=("#13273a" if pale else "#fff")
+              out=circle(x,y,r+7,col,opacity=.11)+circle(x,y,r,col)
+              if lang in ("TypeScript","JavaScript"):
+                  return out+f'<rect x="{x-r*.56}" y="{y-r*.56}" width="{r*1.12}" height="{r*1.12}" rx="3" fill="{fg}"/>'+label(x+r*.49,y+r*.41,s,r*.67,col,800,"end",space=-1)
+              if lang=="Vue":
+                  return out+f'<g transform="translate({x},{y}) scale({r/40})"><path d="M-25 -18H-9L0 -2L9 -18H25L0 25Z" fill="#15334a"/><path d="M-15 -18H-8L0 -5L8 -18H15L0 8Z" fill="white"/></g>'
+              return out+label(x,y+r*.265,s,r*(.74 if len(s)<3 else .56),fg,800,"middle",space=-1)
+          def positions(n):
+              if not n: return []
+              if n==1: return [(705,246)]
+              if n==2: return [(245,250),(755,250)]
+              if n==3: return [(500,190),(225,400),(775,400)]
+              if n==4: return [(280,220),(720,220),(260,452),(740,452)]
+              if n==5: return [(500,183),(190,260),(810,260),(302,475),(698,475)]
+              if n==6: return [(300,190),(700,190),(154,333),(846,333),(320,488),(680,488)]
+              top=[(500,178),(239,211),(761,211)]
+              if n==7: return top+[(140,364),(860,364),(350,490),(650,490)]
+              if n==8: return top+[(140,350),(860,350),(255,481),(745,481),(500,513)]
+              return top+[(138,348),(862,348),(345,355),(655,355),(240,495),(760,495),(500,516)][:n-3]
+          def graph(p,repos):
+              n=len(repos)
+              counts=Counter(r["language"] for r in repos)
+              rows=[]; row=[]; length=0
+              for lang,num in counts.most_common():
+                  item=f"{lang} · {num}"
+                  width=55+len(item)*10
+                  if length+width>930: rows.append(row);row=[];length=0
+                  row.append((lang,item,width));length+=width
+              if row: rows.append(row)
+              base=400 if n<3 else 540 if n<=4 else 590 if n<=6 else 625
+              h=base+max(1,len(rows))*33+38
+              cx,cy=(300 if n==1 else 500),(250 if n<3 else 325 if n<=4 else 345)
+              out=f'''<defs>
+              <radialGradient id="sea" cx=".51" cy=".42" r=".73"><stop stop-color="#152929"/><stop offset="1" stop-color="#0b1119"/></radialGradient>
+              <pattern id="dust" patternUnits="userSpaceOnUse" width="28" height="28"><circle cx="14" cy="14" r="1" fill="#88adae" opacity=".15"/></pattern></defs>
+              <rect width="1000" height="{h}" fill="url(#sea)"/><rect width="1000" height="{h}" fill="url(#dust)"/>'''
+              out+=label(40,44,"PROJECT MAP",15,GREEN,700,mono=True,space=2)
+              out+=label(40,84,"What I build and how it connects",34,WHITE,750,space=-1.1)
+              if n>1:
+                  out+=label(40,111,"Lines link projects that share a language or topic. Larger circles have more stars.",18,MUTE)
+              elif n: out+=label(40,111,"One public project so far. The map grows as I publish more.",18,MUTE)
+              else: out+=label(40,111,"My public projects will appear here as I publish them.",18,MUTE)
+              for a,b in [(414,190),(316,149),(215,102)]:
+                  out+=f'<ellipse cx="{cx}" cy="{cy}" rx="{a}" ry="{b*(.56 if n<3 else 1)}" stroke="#83bfbb" stroke-opacity=".19" stroke-dasharray="3 8" fill="none"/>'
+              pts=positions(n)
+              for i,(x,y) in enumerate(pts):
+                  repo=repos[i]
+                  color=language(repo["language"])[0]
+                  out+=f'<path d="M{cx},{cy}L{x},{y}" stroke="{color}" stroke-width="1.8" opacity=".5"/>'
+                  for j,(xx,yy) in enumerate(pts[:i]):
+                      same=repo["language"]==repos[j]["language"]!="Other"
+                      topic=set(repo.get("topics",[])).intersection(repos[j].get("topics",[]))
+                      if not (same or topic): continue
+                      c=GREEN if topic else color
+                      out+=f'<path d="M{x},{y}L{xx},{yy}" stroke="{c}" stroke-width="1.6" opacity=".38"/>'
+                      if (i+j)%2: out+=circle(round(x*.38+xx*.62),round(y*.38+yy*.62),3,c,opacity=.9)
+              out+=circle(cx,cy,64,"none",GREEN,1,.38)+portrait(p,cx,cy,48,GREEN)
+              peak=max([math.log1p(r["stargazers_count"]) for r in repos]+[1])
+              for r,(x,y) in zip(repos,pts):
+                  stars=r["stargazers_count"]
+                  radius=32+round(11*math.log1p(stars)/peak)
+                  out+=badge(x,y,radius,r["language"])
+                  out+=label(x,y+radius+23,cut({"inventory_management_java":"Inventory","Lil-Gen-Text-To-Image-Generator":"Lil-Gen"}.get(r["name"],r["name"]),16),17,WHITE,700,"middle",outline=True)
+                  if stars: out+=label(x,y+radius+43,f"★ {stars:,}",15,MUTE,500,"middle",True,outline=True)
+              out+=f'<path d="M40 {base}H960" stroke="#314048"/>'
+              for j,row in enumerate(rows):
+                  x,y=42,base+34+j*33
+                  for lang,item,w in row:
+                      out+=circle(x+7,y-5,7,language(lang)[0])+label(x+25,y,item,16,"#ecf4f2",500,mono=True)
+                      x+=w
+              if not n: out+=label(40,base+35,"@"+p["login"],17,GREEN,600,mono=True)
+              return svg(1000,h,"Project map for "+p["login"],out)
+          def paper(p):
+              rust="#b5442d"
+              out='''<defs><pattern id="grid" width="42" height="42" patternUnits="userSpaceOnUse"><path d="M42 0H0V42" fill="none" stroke="#988461" stroke-opacity=".23"/></pattern></defs>
+              <rect width="1000" height="244" fill="#f7f0dd"/><rect width="1000" height="244" fill="url(#grid)"/>
+              <rect x="9" y="9" width="982" height="226" rx="12" fill="none" stroke="#bfb091" stroke-dasharray="4 5"/>'''
+              for i in range(13):
+                  out+=f'<path d="M{685+i*12} 250 Q{780+i*14} 183 {742+i*14} 123 T{862+i*15} -12" fill="none" stroke="#b79764" stroke-opacity=".24"/>'
+              out+=label(40,44,"◆  THE CARTOGRAPHER",15,rust,700,mono=True,space=2)
+              out+=label(40,93,cut(p.get("name") or p["login"],29),36,INK,800,space=-1)
+              bio=p.get("bio") or "@"+p["login"]+" on GitHub"
+              for i,line in enumerate(textwrap.wrap(" ".join(bio.split()),56,max_lines=2,placeholder="…")):
+                  out+=label(40,132+28*i,line,21,INK)
+              fields=[p.get("location"),f'{p["public_repos"]:,} public repos',f'{p["followers"]:,} followers']
+              out+=label(40,205,"  ·  ".join(cut(x,24) for x in fields if x),17,"#525865",500,mono=True)
+              out+=portrait(p,869,126,68,rust)
+              out+=f'<g transform="translate(945 51) rotate(19)">{circle(0,0,22,"none","#968865")}<path d="M0 -21L6 0H-6Z" fill="{rust}"/><path d="M0 21L6 0H-6Z" fill="{INK}"/></g>'
+              return svg(1000,244,"Profile of "+p["login"],out)
+
+          SCREENSHOTS = {
+              "kilo_carrier": "kilo_carrier/main/screenshots/landing.png",
+              "jobtracker": "jobtracker/master/screenshots/home.png"
+          }
+          DESCRIPTIONS = {
+              "kilo_carrier": "Share spare luggage space between Yangon and Bangkok.",
+              "jobtracker": "Track applications, interview stages and notes in one place.",
+              "Joyfeed": "A photo feed where posts disappear after 24 hours.",
+              "Marketify": "A product marketplace built with React, Express and PostgreSQL."
+          }
+          def cover(r,i,photo=b""):
+              theme=[("#0b2527","#67efbc","#e6fff1"),("#ecf3ff","#306adc","#142c54"),("#fce9dc","#c4563e","#481e23"),("#17162b","#ad99ff","#f0ebff")][i]
+              bg,line,fg=theme
+              body=f'<rect width="486" height="310" fill="{bg}"/>'
+              custom=image(photo,0,0,486,244)
+              if custom: body+=custom
+              else:
+                  body+=label(26,37,f"PROJECT   /   0{i+1}",14,line,700,mono=True,space=1.5)
+                  body+=label(458,41,"↗",30,fg,500,"end")
+                  title=r["name"]
+                  body+=label(24,88,cut(title,24),min(37,620//max(1,len(title))),fg,800,space=-.8)
+                  desc=DESCRIPTIONS.get(title) or r.get("description") or "  /  ".join(r.get("topics",[])[:3])
+                  for j,t in enumerate(textwrap.wrap(" ".join(desc.split()),40,max_lines=2,placeholder="…")):
+                      body+=label(26,120+22*j,t,17,fg)
+                  for j in range(21):
+                      coords=[]
+                      for x in range(-4,495,4):
+                          y=185+j*4.3+(20-j*.38)*math.sin(x*.014+i*2+j*.12)+10*math.sin(x*.023+i-j*.13)
+                          coords.append(f"{x},{y:.1f}")
+                      body+=f'<polyline points="{" ".join(coords)}" fill="none" stroke="{line}" stroke-width="1.6" opacity="{.92-j*.022:.2f}"/>'
+              body+='<rect y="244" width="486" height="66" fill="#151c26"/>'
+              body+=badge(37,277,16,r["language"])+label(67,284,cut(r["name"],22),19,WHITE,700)
+              body+=label(462,283,f'★ {r["stargazers_count"]:,}',17,MUTE,500,"end",True)
+              return svg(486,310,r["name"],body)
+
+          def fetch(url,api=False):
+              headers={"User-Agent":"profile-project-map"}
+              if api and os.getenv("GH_TOKEN"):
+                  headers["Authorization"]="Bearer "+os.environ["GH_TOKEN"]
+              with urlopen(Request(url,headers=headers),timeout=25) as response:
+                  return json.load(response) if api else response.read(1000000)
+          def public_data(login):
+              if not re.fullmatch(r"[A-Za-z0-9-]+",login): raise ValueError("Invalid GitHub login")
+              url="https://api.github.com/users/"+login
+              p=fetch(url,True)
+              repos=[]
+              for page in range(1,11):
+                  items=fetch(f"{url}/repos?type=owner&sort=pushed&per_page=100&page={page}",True)
+                  repos.extend(items)
+                  if len(items)<100: break
+              try: p["photo"]=fetch(f'https://avatars.githubusercontent.com/u/{int(p["id"])}?s=240&v=4')
+              except OSError: print("Avatar unavailable. Using initials.")
+              return p,repos
+
+          def generate(p,raw,settings):
+              login=p["login"]
+              url="https://github.com/"+login
+              priority=[s.lower() for s in settings.get("featured",[])]
+              excluded={s.lower() for s in settings.get("exclude",[])}|{login.lower(),".github"}
+              repos=[]
+              for r in raw:
+                  if r.get("private") or r.get("fork") or r.get("archived") or r["name"].lower() in excluded: continue
+                  if not re.fullmatch(r"[A-Za-z0-9_.-]+",r["name"]): continue
+                  r["language"]=r.get("language") or "Other"
+                  repos.append(r)
+              repos.sort(key=lambda r:(r["stargazers_count"],r.get("pushed_at") or ""),reverse=True)
+              repos.sort(key=lambda r:priority.index(r["name"].lower()) if r["name"].lower() in priority else len(priority))
+              repos=repos[:10]
+              for field in ("name","bio"):
+                  if settings.get(field): p[field]=settings[field]
+              matches=[item for item in ROOT.iterdir() if item.name.lower()=="readme.md"]
+              if matches and not (ROOT/"README.md").exists():
+                  raise ValueError("Rename the existing file to README.md first.")
+              path=ROOT/"README.md"
+              old=path.read_text() if path.exists() else ""
+              if old.count(START)!=old.count(END) or old.count(START)>1 or old.find(START)>old.find(END):
+                  raise ValueError("Check the project-map markers in README.md before rerunning.")
+              OUT.mkdir(exist_ok=True)
+              (OUT/"map.svg").write_text(graph(p,repos))
+              (OUT/"profile.svg").write_text(paper(p))
+              lines=[START,'',f'[![Project map for {login}](./project-map/map.svg)]({url}?tab=repositories)',"",
+                     f'[GitHub]({url}) · [Portfolio](https://www.billycodes.site/)',"",
+                     f'[![About {login}](./project-map/profile.svg)]({url})',""]
+              if repos:
+                  lines+=["## Up close",""]
+                  for i,r in enumerate(repos[:4]):
+                      name=r["name"]
+                      local=ROOT/"covers"/name
+                      photo=next((f.read_bytes() for f in (Path(str(local)+"."+ext) for ext in ("png","jpg","jpeg","webp")) if f.is_file()),b"")
+                      if not photo and name in SCREENSHOTS:
+                          try:
+                              data=fetch("https://raw.githubusercontent.com/Billy1437/"+SCREENSHOTS[name])
+                              if len(data)<=600000 and data.endswith(bytes.fromhex("49454E44AE426082")):
+                                  photo=data
+                          except OSError: pass
+                      if len(photo)>600000: raise ValueError(f"Resize cover for {name} to under 600 KB.")
+                      (OUT/f"card-{i+1}.svg").write_text(cover(r,i,photo))
+                      lines.append(f'<a href="{url}/{name}"><img src="./project-map/card-{i+1}.svg" alt="{name} on GitHub" width="49%"></a>')
+                      if i%2: lines.append("")
+                  for i in range(len(repos)+1,5): (OUT/f"card-{i}.svg").unlink(missing_ok=True)
+                  lines+=["","<details>","<summary>Project index</summary>",""]
+                  for r in repos:
+                      name=r["name"]
+                      lines.append(f'- [`{name}`]({url}/{name}) · {esc(r["language"])} · ★ {r["stargazers_count"]:,}')
+                  lines+=["","</details>",""]
+              else:
+                  for i in range(1,5): (OUT/f"card-{i}.svg").unlink(missing_ok=True)
+              lines+=[f"[All repositories ↗]({url}?tab=repositories)","",END]
+              block="\n".join(lines)
+              if START in old:
+                  result=old.split(START)[0]+block+old.split(END)[1]
+              else:
+                  result=block+"\n"+("\n"+old if old else "")
+              path.write_text(result)
+
+          if __name__=="__main__":
+              user=sys.argv[1] if len(sys.argv)>1 else os.environ["GITHUB_REPOSITORY_OWNER"]
+              generate(*public_data(user),SETTINGS)
+      - name: Save only generated files
+        run: |
+          git add -- README.md project-map/map.svg project-map/profile.svg
+          for i in 1 2 3 4; do
+            file="project-map/card-$i.svg"
+            if test -f "$file" || git ls-files --error-unmatch "$file" >/dev/null 2>&1; then
+              git add -- "$file"
+            fi
+          done
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Refresh profile project map'
+          git push
