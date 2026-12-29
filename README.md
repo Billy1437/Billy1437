@@ -37,4 +37,4 @@
 
 **Tech stack** · TypeScript · React · React Native · Node.js · PostgreSQL · MongoDB
 
-**Contact** · [Discord](https://img.shields.io/badge/Discord-%237289DA.svg?logo=discord&logoColor=white) · [Facebook](https://img.shields.io/badge/Facebook-%231877F2.svg?logo=Facebook&logoColor=white)
+**Contact** · [Discord](https://discordapp.com/users/590598905880772608) · [Facebook](https://www.facebook.com/profile.php?id=100070103094854)
